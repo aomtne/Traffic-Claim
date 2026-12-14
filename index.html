@@ -44,6 +44,14 @@
   .meta b{font-weight:500;color:var(--ink)}
   ol.content{margin:8px 0 0;padding-left:1.5em}
   ol.content li{margin:6px 0}
+  .cimgs:empty{display:none}
+  .cimgs{margin-top:12px}
+  .cimgs .lb{font-size:13px;color:var(--muted);margin-bottom:4px}
+  .cimgs img{display:block;width:100%;height:auto;margin:0 0 10px;border:1px solid var(--line);border-radius:8px;cursor:zoom-in;background:#f5f7f9}
+  .cimgs .ph{border:1px dashed var(--line);border-radius:8px;padding:28px 8px;text-align:center;color:var(--muted);font-size:13px;margin-bottom:10px}
+  .lightbox{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.88);display:flex;align-items:center;justify-content:center;padding:12px}
+  .lightbox img{max-width:100%;max-height:100%;object-fit:contain}
+  .lightbox .x{position:absolute;top:10px;right:12px;color:#fff;font-size:15px;background:rgba(255,255,255,.18);border-radius:8px;padding:6px 12px}
 
   /* ---------- 逐字簽名 ---------- */
   .padhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-weight:600}
@@ -119,6 +127,7 @@
         <span>宣導者</span><b id="mPresenter"></b>
       </div>
       <ol class="content" id="content"></ol>
+      <div class="cimgs" id="cImgs"></div>
     </details>
 
     <div class="card">
@@ -156,6 +165,8 @@
 
   <a class="board" id="boardLink" href="#" target="_top" hidden>查看全體簽名狀況 →</a>
 </main>
+
+<div class="lightbox" id="lightbox" hidden><img id="lbImg" alt="宣導圖片"><span class="x">✕ 關閉</span></div>
 
 <script>
 (function(){
@@ -202,6 +213,27 @@
       ol.appendChild(last);
     });
   }
+
+  /* 宣導圖片：依 Drive 檔案 ID 向後端讀取，讀過的放快取 */
+  var IMG = {};
+  function getImg(id){
+    if(!IMG[id]) IMG[id] = call('apiGetImage', id).catch(function(e){ delete IMG[id]; throw e; });
+    return IMG[id];
+  }
+  function renderImages(box, ids){
+    box.innerHTML = '';
+    if(!ids || !ids.length) return;
+    var lb = document.createElement('div'); lb.className = 'lb'; lb.textContent = '宣導重點圖片（點圖可放大）'; box.appendChild(lb);
+    ids.forEach(function(id){
+      var ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = '圖片載入中…'; box.appendChild(ph);
+      getImg(id).then(function(url){
+        var im = document.createElement('img'); im.src = url; im.alt = '宣導圖片';
+        im.addEventListener('click', function(){ $('lbImg').src = url; $('lightbox').hidden = false; });
+        box.replaceChild(im, ph);
+      }).catch(function(){ ph.textContent = '圖片載入失敗，請重新整理頁面'; });
+    });
+  }
+  $('lightbox').addEventListener('click', function(){ this.hidden = true; $('lbImg').src = ''; });
 
   function setHeader(p){
     $('title').textContent = p ? (p.title || '線上簽名') : '線上簽名';
@@ -391,6 +423,7 @@
     $('mDept').textContent = res.period.dept;
     $('mPresenter').textContent = res.period.presenter;
     renderContent($('content'), res.period.content);
+    renderImages($('cImgs'), res.period.images);
     var st = $('status'); st.innerHTML = '';
     if(res.signed){
       st.className = 'status ok';

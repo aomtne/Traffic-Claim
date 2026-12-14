@@ -64,13 +64,24 @@
   .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2a37;color:#fff;padding:10px 16px;border-radius:8px;z-index:50;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
 
-  dialog{border:0;border-radius:14px;padding:20px;max-width:560px;width:calc(100% - 32px);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+  dialog{border:0;border-radius:14px;padding:20px;max-width:620px;width:calc(100% - 32px);max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.25)}
   dialog::backdrop{background:rgba(15,23,32,.45)}
   dialog h3{margin:0 0 12px;font-size:17px}
   dialog label{display:block;font-size:12.5px;color:var(--muted);margin:10px 0 4px}
   dialog input[type=text],dialog textarea{width:100%}
   dialog textarea{min-height:220px;line-height:1.6}
   dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+  /* 編輯對話框：宣導圖片 */
+  .imgs{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 8px}
+  .imgs .it{position:relative;width:132px;height:99px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#f3f5f7}
+  .imgs .it img{width:100%;height:100%;object-fit:contain;display:block}
+  .imgs .it .no{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.55);color:#fff;font-size:11px;border-radius:4px;padding:0 5px}
+  .imgs .it .new{position:absolute;right:4px;top:4px;background:var(--warn);color:#fff;font-size:11px;border-radius:4px;padding:0 5px}
+  .imgs .it .ops{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;background:rgba(0,0,0,.5)}
+  .imgs .it .ops button{border:0;border-radius:0;background:none;color:#fff;padding:2px 8px;font-size:12px}
+  .imgs .it .ops button:disabled{opacity:.3}
+  .imgs .empty{color:var(--muted);font-size:12.5px}
+  #eImgMsg{margin-left:8px}
   #sigImg{display:block;max-width:100%;max-height:140px;margin:10px auto;border:1px solid var(--line);border-radius:8px;padding:6px}
 
   /* =====================================================
@@ -89,6 +100,9 @@
   table.form td.content{text-align:left;vertical-align:top;padding:2.5mm 3mm 2.5mm 2mm}
   table.form td.content ol{margin:0;padding-left:7mm}
   table.form td.content li{margin:0 0 1mm;text-align:justify}
+  .f-imgs{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:2mm;margin-top:2mm}
+  .f-imgs img{display:block;max-height:var(--imgh,55mm);max-width:100%;width:auto;height:auto;border:.5pt solid #888}
+  .f-imgs.multi img{max-width:calc(50% - 1mm)}
   table.form td.siglabel{vertical-align:top;padding-top:2mm}
   table.form td.sig{position:relative;padding:0;cursor:pointer}
   table.form td.sig img{position:absolute;left:1mm;right:1mm;top:.6mm;bottom:.6mm;width:calc(100% - 2mm);height:calc(100% - 1.2mm);object-fit:contain}
@@ -158,6 +172,7 @@
         <h2>列印選項</h2>
         <label class="opt"><input type="checkbox" id="optName"> 簽名格右下角印姓名小字</label>
         <label class="opt"><input type="checkbox" id="optPeriod"> 標題下方印期別</label>
+        <label class="opt"><input type="checkbox" id="optImg" checked> 宣導事項內印出宣導圖片</label>
         <p class="muted" style="margin:8px 0 0">點選表格中的簽名可放大查看。灰字為尚未簽名者（不會印出）。列印時紙張選 A4、縮放 100%（或「預設」），若要存 PDF 請在印表機選「另存為 PDF」。</p>
       </div>
     </aside>
@@ -198,6 +213,10 @@
   <label for="ePresenter">宣導者</label><input type="text" id="ePresenter">
   <label for="eContent">宣導事項（一行一項，會自動編號；行首空白代表接續上一項）</label>
   <textarea id="eContent"></textarea>
+  <label>宣導重點圖片（JPG／PNG，可多張，會自動縮小；按「儲存」後才上傳生效）</label>
+  <div class="imgs" id="eImgs"></div>
+  <input type="file" id="eFile" accept="image/jpeg,image/png" multiple hidden>
+  <button type="button" id="btnAddImg">＋ 加入圖片</button><span class="muted" id="eImgMsg"></span>
   <div class="actions"><button data-close>取消</button><button class="primary" id="btnEditOk">儲存</button></div>
 </dialog>
 
@@ -214,7 +233,7 @@
 (function(){
   var $ = function(id){ return document.getElementById(id); };
   var MM = 96 / 25.4;   // 1mm 的 CSS px
-  var S = { pw:'', data:null, periodId:'', sigCode:'', mode:'view' };
+  var S = { pw:'', data:null, periodId:'', sigCode:'', mode:'view', rows:0, editImgs:[] };
   function fetchData(id){ return S.mode === 'admin' ? call('apiAdmin', S.pw, id) : call('apiView', id); }
 
   function ss(k, v){ try{ if(v===undefined) return sessionStorage.getItem(k); if(v===null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); }catch(e){ return null; } }
@@ -236,6 +255,29 @@
         reject(err && err.message ? err.message : String(err));
       });
       r[fn].apply(r, args);
+    });
+  }
+  /* 宣導圖片：依 Drive 檔案 ID 向後端讀取，讀過的放快取 */
+  var IMG = {};
+  function getImg(id){
+    if(!IMG[id]) IMG[id] = call('apiGetImage', id).catch(function(e){ delete IMG[id]; throw e; });
+    return IMG[id];
+  }
+  /* 選取的圖片在瀏覽器先縮小（長邊 1600px、JPG 品質 0.85），手機照片幾 MB 也能順利上傳 */
+  function compressImage(file, maxSide, q){
+    maxSide = maxSide || 1600; q = q || 0.85;
+    return new Promise(function(resolve, reject){
+      var u = URL.createObjectURL(file), im = new Image();
+      im.onload = function(){
+        var k = Math.min(1, maxSide / Math.max(im.naturalWidth, im.naturalHeight));
+        var c = document.createElement('canvas');
+        c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+        var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+        x.drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(u); resolve(c.toDataURL('image/jpeg', q));
+      };
+      im.onerror = function(){ URL.revokeObjectURL(u); reject('無法讀取圖片：' + file.name); };
+      im.src = u;
     });
   }
   function toast(msg){ var t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(function(){ t.classList.remove('show'); }, 2200); }
@@ -335,6 +377,17 @@
       lastLi = document.createElement('li'); lastLi.textContent = line.trim().replace(/^\d+[\.、]\s*/, ''); ol.appendChild(lastLi);
     });
     tdc.appendChild(ol); tb.appendChild(tr);
+    var imgs = p.images || [];
+    if(imgs.length && $('optImg').checked){
+      var box = document.createElement('div'); box.className = 'f-imgs' + (imgs.length > 1 ? ' multi' : '');
+      imgs.forEach(function(id){
+        var im = document.createElement('img'); im.alt = '宣導圖片';
+        im.addEventListener('load', refit);
+        box.appendChild(im);
+        getImg(id).then(function(url){ im.src = url; }).catch(function(){ im.alt = '（圖片讀取失敗）'; });
+      });
+      tdc.appendChild(box);
+    }
 
     var cols = d.cols || 4, people = d.roster;
     var rows = Math.max(d.minRows || 11, Math.ceil(people.length / cols));
@@ -365,8 +418,10 @@
     tb.appendChild(tr);
 
     applyOptions();
+    S.rows = rows;
     fitPage(rows);
   }
+  function refit(){ clearTimeout(S.fitT); S.fitT = setTimeout(function(){ if(S.rows) fitPage(S.rows); }, 60); }
 
   /* 依內容自動調整字級與簽名列高，讓表格剛好放進一張 A4 */
   function fitPage(rows){
@@ -377,11 +432,13 @@
     function used(){ return form.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top; }
     function setRow(h){ sigRows.forEach(function(tr){ tr.style.height = h + 'mm'; }); }
     var scaler = $('scaler'), prev = scaler.style.transform; scaler.style.transform = 'none';
-    var font = 13, h = 10;
-    content.style.fontSize = font + 'pt'; setRow(h);
+    var font = 13, h = 10, imgH = 55, imgBox = content.querySelector('.f-imgs');
+    function setImg(v){ if(imgBox) imgBox.style.setProperty('--imgh', v + 'mm'); }
+    content.style.fontSize = font + 'pt'; setRow(h); setImg(imgH);
     sheet.classList.toggle('multi', rows > (S.data.minRows || 11));
     if(rows <= (S.data.minRows || 11)){
       while(used() > limit && font > 11){ font -= 0.5; content.style.fontSize = font + 'pt'; }
+      while(used() > limit && imgBox && imgH > 25){ imgH -= 2.5; setImg(imgH); }
       while(used() > limit && h > 8){ h -= 0.25; setRow(h); }
       var spare = (limit - used()) / MM;
       if(spare > 0) setRow(Math.min(14, h + spare / rows));
@@ -403,7 +460,7 @@
     $('sheet').classList.toggle('hide-names', !$('optName').checked);
     $('fPeriod').hidden = !$('optPeriod').checked;
   }
-  ['optName','optPeriod'].forEach(function(id){
+  ['optName','optPeriod','optImg'].forEach(function(id){
     var saved = ls('signapp_' + id); if(saved !== null) $(id).checked = saved === '1';
     $(id).addEventListener('change', function(){ ls('signapp_' + id, $(id).checked ? '1' : '0'); if(S.data) renderSheet(S.data); });
   });
@@ -453,13 +510,65 @@
     var p = S.data.period; if(!p) return;
     $('editPeriod').textContent = p.id; $('eTitle').value = p.title; $('eDept').value = p.dept;
     $('ePresenter').value = p.presenter; $('eContent').value = p.content;
+    S.editImgs = (p.images || []).map(function(id){ return { id:id }; });
+    $('eImgMsg').textContent = '';
+    renderEditImgs();
+    S.editImgs.forEach(function(it){ getImg(it.id).then(function(url){ it.url = url; renderEditImgs(); }).catch(function(){}); });
     $('dlgEdit').showModal();
   });
+
+  function renderEditImgs(){
+    var box = $('eImgs'), list = S.editImgs; box.innerHTML = '';
+    if(!list.length){ var e = document.createElement('span'); e.className = 'empty'; e.textContent = '尚未加入圖片'; box.appendChild(e); return; }
+    list.forEach(function(it, i){
+      var d = document.createElement('div'); d.className = 'it';
+      var im = document.createElement('img'); if(it.url) im.src = it.url; im.alt = ''; d.appendChild(im);
+      var no = document.createElement('span'); no.className = 'no'; no.textContent = i + 1; d.appendChild(no);
+      if(!it.id){ var nw = document.createElement('span'); nw.className = 'new'; nw.textContent = '待上傳'; d.appendChild(nw); }
+      var ops = document.createElement('div'); ops.className = 'ops';
+      [['◀', '往前', -1], ['✕ 移除', '移除', 0], ['▶', '往後', 1]].forEach(function(o){
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = o[0]; b.title = o[1];
+        if(o[2] < 0) b.disabled = i === 0;
+        if(o[2] > 0) b.disabled = i === list.length - 1;
+        b.addEventListener('click', function(){
+          if(o[2] === 0) list.splice(i, 1);
+          else { var t = list[i]; list[i] = list[i + o[2]]; list[i + o[2]] = t; }
+          renderEditImgs();
+        });
+        ops.appendChild(b);
+      });
+      d.appendChild(ops); box.appendChild(d);
+    });
+  }
+  $('btnAddImg').addEventListener('click', function(){ $('eFile').value = ''; $('eFile').click(); });
+  $('eFile').addEventListener('change', function(){
+    var files = Array.prototype.slice.call(this.files || []);
+    files.forEach(function(f){
+      if(!/^image\/(jpeg|png)$/.test(f.type)){ toast('只支援 JPG / PNG：' + f.name); return; }
+      compressImage(f).then(function(url){ S.editImgs.push({ url:url, name:f.name }); renderEditImgs(); })
+        .catch(function(err){ toast(err); });
+    });
+  });
+
   $('btnEditOk').addEventListener('click', function(){
     var btn = this; btn.disabled = true;
-    call('apiSavePeriod', S.pw, S.periodId, { title:$('eTitle').value, dept:$('eDept').value, presenter:$('ePresenter').value, content:$('eContent').value })
+    var pending = S.editImgs.filter(function(it){ return !it.id; }), n = 0;
+    var chain = Promise.resolve();
+    pending.forEach(function(it){
+      chain = chain.then(function(){
+        $('eImgMsg').textContent = '上傳圖片 ' + (++n) + ' / ' + pending.length + '…';
+        return call('apiUploadImage', S.pw, it.url, it.name).then(function(id){
+          it.id = id; IMG[id] = Promise.resolve(it.url);
+        });
+      });
+    });
+    chain.then(function(){
+      $('eImgMsg').textContent = pending.length ? '圖片上傳完成，儲存中…' : '';
+      return call('apiSavePeriod', S.pw, S.periodId, { title:$('eTitle').value, dept:$('eDept').value, presenter:$('ePresenter').value,
+        content:$('eContent').value, images: S.editImgs.map(function(it){ return it.id; }) });
+    })
       .then(function(){ $('dlgEdit').close(); return reload(S.periodId, true); }).then(function(){ toast('已儲存'); })
-      .catch(function(err){ alert(err); }).then(function(){ btn.disabled = false; });
+      .catch(function(err){ $('eImgMsg').textContent = ''; renderEditImgs(); alert(err); }).then(function(){ btn.disabled = false; });
   });
 
   $('tb').addEventListener('click', function(e){
