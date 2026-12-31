@@ -44,6 +44,10 @@
   .meta b{font-weight:500;color:var(--ink)}
   ol.content{margin:8px 0 0;padding-left:1.5em}
   ol.content li{margin:6px 0}
+  ol.content.nonum{list-style:none;padding-left:0}
+  ol.content.nonum li{display:flex}
+  ol.content.nonum .lbl{flex:none;white-space:pre}
+  ol.content.nonum .txt{flex:1;min-width:0}
   .cimgs:empty{display:none}
   .cimgs{margin-top:12px}
   .cimgs .lb{font-size:13px;color:var(--muted);margin-bottom:4px}
@@ -202,15 +206,23 @@
     });
   }
 
-  function renderContent(ol, text){
-    ol.innerHTML = '';
+  /* 宣導事項：autoNum=true 一行一項自動編號（並去掉自行輸入的 1. 2.）；
+     autoNum=false 照輸入內容顯示，行首的「一、」「(一)」「1.」等只用來讓換行後的文字對齊 */
+  var LABEL_RE = /^((?:[一二三四五六七八九十]{1,3}、|[(（](?:[一二三四五六七八九十]{1,3}|\d{1,2}|[A-Za-z])[)）]|\d{1,2}(?:[.．](?!\d)|、)|[A-Za-z][.．](?=\s)|[①-⑳•●※])\s*)(.+)$/;
+  function renderContent(ol, text, autoNum){
+    ol.innerHTML = ''; ol.classList.toggle('nonum', !autoNum);
     var last = null;
     String(text || '').split(/\r?\n/).forEach(function(line){
       if(!line.trim()) return;
       if(/^\s/.test(line) && last){ last.appendChild(document.createElement('br')); last.appendChild(document.createTextNode(line.trim())); return; }
-      last = document.createElement('li');
-      last.textContent = line.trim().replace(/^\d+[\.、]\s*/, '');
-      ol.appendChild(last);
+      var li = document.createElement('li'), t = line.trim();
+      if(autoNum){ li.textContent = t.replace(/^\d+(?:\.(?!\d)|、)\s*/, ''); last = li; }
+      else{
+        var m = LABEL_RE.exec(t);
+        if(m){ var lb = document.createElement('span'); lb.className = 'lbl'; lb.textContent = m[1]; li.appendChild(lb); }
+        last = document.createElement('span'); last.className = 'txt'; last.textContent = m ? m[2] : t; li.appendChild(last);
+      }
+      ol.appendChild(li);
     });
   }
 
@@ -422,7 +434,7 @@
     $('whoDept').textContent = res.person.dept + '　代號 ' + res.person.code;
     $('mDept').textContent = res.period.dept;
     $('mPresenter').textContent = res.period.presenter;
-    renderContent($('content'), res.period.content);
+    renderContent($('content'), res.period.content, res.period.autoNum !== false);
     renderImages($('cImgs'), res.period.images);
     var st = $('status'); st.innerHTML = '';
     if(res.signed){

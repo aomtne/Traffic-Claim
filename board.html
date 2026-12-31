@@ -90,6 +90,8 @@
   .a4{width:210mm;height:297mm;background:#fff;color:#000;padding:12.5mm 0 0;overflow:hidden;
       font-family:"標楷體","DFKai-SB","BiauKai","Kaiti TC","STKaiti","AR PL UKai TW","Noto Serif TC",serif}
   .a4.multi{height:auto;min-height:297mm}
+  .sheet{width:210mm}
+  .a4 + .a4{margin-top:8mm}
   .f-title{text-align:center;font-size:20pt;line-height:1.3;margin:0 0 3mm;font-weight:normal}
   .f-period{text-align:right;font-size:12pt;width:172.5mm;margin:-2mm auto 1.5mm}
   table.form{width:172.5mm;margin:0 auto;border-collapse:collapse;table-layout:fixed}
@@ -97,9 +99,16 @@
   table.form tr.hd td{height:12mm}
   table.form td.label{white-space:normal}
   table.form td.narrow{font-size:12pt;padding:0;white-space:nowrap}
-  table.form td.content{text-align:left;vertical-align:top;padding:2.5mm 3mm 2.5mm 2mm}
+  table.form td.content{text-align:left;vertical-align:top;padding:2.5mm 3mm 2.5mm 2mm;font-size:13pt}
   table.form td.content ol{margin:0;padding-left:7mm}
   table.form td.content li{margin:0 0 1mm;text-align:justify}
+  table.form td.content li.cont{list-style:none}
+  table.form td.content li.cont .lbl{visibility:hidden}
+  table.form td.content li.cut{text-align-last:justify}
+  table.form td.content ol.nonum{list-style:none;padding-left:0}
+  table.form td.content ol.nonum li{display:flex}
+  table.form td.content .lbl{flex:none;white-space:pre}
+  table.form td.content .txt{flex:1;min-width:0}
   .f-imgs{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:2mm;margin-top:2mm}
   .f-imgs img{display:block;max-height:var(--imgh,55mm);max-width:100%;width:auto;height:auto;border:.5pt solid #888}
   .f-imgs.multi img{max-width:calc(50% - 1mm)}
@@ -121,6 +130,7 @@
     .scaler{transform:none!important}
     .a4{box-shadow:none;margin:0;height:296mm}
     .a4.multi{height:auto}
+    .a4 + .a4{margin-top:0;break-before:page;page-break-before:always}
     table.form td.sig .ph{display:none}
     table.form td.sig:hover{background:none}
   }
@@ -180,17 +190,7 @@
     <section>
       <div class="preview-wrap" id="pw-wrap">
         <div class="scaler" id="scaler">
-          <div class="a4 hide-names" id="sheet">
-            <h1 class="f-title" id="fTitle"></h1>
-            <div class="f-period" id="fPeriod" hidden></div>
-            <table class="form" id="form">
-              <colgroup>
-                <col style="width:29.97mm"><col style="width:35.63mm"><col style="width:16.92mm"><col style="width:18.73mm">
-                <col style="width:11.29mm"><col style="width:24.34mm"><col style="width:35.65mm">
-              </colgroup>
-              <tbody id="tb"></tbody>
-            </table>
-          </div>
+          <div class="sheet hide-names" id="sheet"></div>
         </div>
       </div>
     </section>
@@ -211,8 +211,9 @@
   <label for="eTitle">標題</label><input type="text" id="eTitle">
   <label for="eDept">提出部門</label><input type="text" id="eDept">
   <label for="ePresenter">宣導者</label><input type="text" id="ePresenter">
-  <label for="eContent">宣導事項（一行一項，會自動編號；行首空白代表接續上一項）</label>
+  <label for="eContent">宣導事項（<span id="eNumHint"></span>行首空白代表接續上一項）</label>
   <textarea id="eContent"></textarea>
+  <label class="opt" style="color:var(--ink);font-size:14px"><input type="checkbox" id="eAutoNum"> 宣導事項自動編號（1. 2. 3.…）</label>
   <label>宣導重點圖片（JPG／PNG，可多張，會自動縮小；按「儲存」後才上傳生效）</label>
   <div class="imgs" id="eImgs"></div>
   <input type="file" id="eFile" accept="image/jpeg,image/png" multiple hidden>
@@ -233,7 +234,7 @@
 (function(){
   var $ = function(id){ return document.getElementById(id); };
   var MM = 96 / 25.4;   // 1mm 的 CSS px
-  var S = { pw:'', data:null, periodId:'', sigCode:'', mode:'view', rows:0, editImgs:[] };
+  var S = { pw:'', data:null, periodId:'', sigCode:'', mode:'view', parts:null, editImgs:[] };
   function fetchData(id){ return S.mode === 'admin' ? call('apiAdmin', S.pw, id) : call('apiView', id); }
 
   function ss(k, v){ try{ if(v===undefined) return sessionStorage.getItem(k); if(v===null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); }catch(e){ return null; } }
@@ -358,38 +359,45 @@
     tr.appendChild(td); return td;
   }
 
+  /* 宣導事項：autoNum=true 一行一項自動編號（並去掉自行輸入的 1. 2.）；
+     autoNum=false 照輸入內容顯示，行首的「一、」「(一)」「1.」等只用來讓換行後的文字對齊 */
+  var LABEL_RE = /^((?:[一二三四五六七八九十]{1,3}、|[(（](?:[一二三四五六七八九十]{1,3}|\d{1,2}|[A-Za-z])[)）]|\d{1,2}(?:[.．](?!\d)|、)|[A-Za-z][.．](?=\s)|[①-⑳•●※])\s*)(.+)$/;
+  function parseContent(text, autoNum){
+    var items = [], last = null;
+    String(text || '').split(/\r?\n/).forEach(function(line){
+      if(!line.trim()) return;
+      if(/^\s/.test(line) && last){ last.text += '\n' + line.trim(); return; }
+      var t = line.trim(), m = autoNum ? null : LABEL_RE.exec(t);
+      last = { n: items.length + 1, label: m ? m[1] : '', text: autoNum ? t.replace(/^\d+(?:\.(?!\d)|、)\s*/, '') : (m ? m[2] : t), cont: false };
+      items.push(last);
+    });
+    return items;
+  }
+  /* it.cont：承接上一頁的段落（不再印編號，但縮排相同） */
+  function makeLi(it, autoNum){
+    var li = document.createElement('li'), box = li;
+    if(it.cont) li.className = 'cont';
+    if(autoNum) li.value = it.n;
+    else{
+      if(it.label){ var lb = document.createElement('span'); lb.className = 'lbl'; lb.textContent = it.label; li.appendChild(lb); }
+      box = document.createElement('span'); box.className = 'txt'; li.appendChild(box);
+    }
+    it.text.split('\n').forEach(function(t, i){ if(i) box.appendChild(document.createElement('br')); box.appendChild(document.createTextNode(t)); });
+    return li;
+  }
+
+  /* 先準備好表格各部分（圖片、簽名列只建立一次），再交給 paginate 排頁 */
   function renderSheet(d){
     var p = d.period || { id:'', title:'', dept:'', presenter:'', content:'' };
-    $('fTitle').textContent = p.title;
-    $('fPeriod').textContent = '期別：' + p.id;
-    var tb = $('tb'); tb.innerHTML = '';
-
-    var tr = document.createElement('tr'); tr.className = 'hd'; addCell(tr, '提出部門', 'label'); addCell(tr, p.dept, '', 6); tb.appendChild(tr);
-    tr = document.createElement('tr'); tr.className = 'hd'; addCell(tr, '宣導者', 'label'); addCell(tr, p.presenter, '', 6); tb.appendChild(tr);
-
-    tr = document.createElement('tr'); tr.className = 'content-row';
-    addCell(tr, '宣導事項', 'label');
-    var tdc = addCell(tr, null, 'content', 6);
-    var ol = document.createElement('ol'), lastLi = null;
-    String(p.content || '').split(/\r?\n/).forEach(function(line){
-      if(!line.trim()) return;
-      if(/^\s/.test(line) && lastLi){ lastLi.appendChild(document.createElement('br')); lastLi.appendChild(document.createTextNode(line.trim())); return; }
-      lastLi = document.createElement('li'); lastLi.textContent = line.trim().replace(/^\d+[\.、]\s*/, ''); ol.appendChild(lastLi);
+    var autoNum = p.autoNum !== false;
+    var imgs = ($('optImg').checked && p.images || []).map(function(id){
+      var im = document.createElement('img'); im.alt = '宣導圖片';
+      im.addEventListener('load', refit);
+      getImg(id).then(function(url){ im.src = url; }).catch(function(){ im.alt = '（圖片讀取失敗）'; });
+      return im;
     });
-    tdc.appendChild(ol); tb.appendChild(tr);
-    var imgs = p.images || [];
-    if(imgs.length && $('optImg').checked){
-      var box = document.createElement('div'); box.className = 'f-imgs' + (imgs.length > 1 ? ' multi' : '');
-      imgs.forEach(function(id){
-        var im = document.createElement('img'); im.alt = '宣導圖片';
-        im.addEventListener('load', refit);
-        box.appendChild(im);
-        getImg(id).then(function(url){ im.src = url; }).catch(function(){ im.alt = '（圖片讀取失敗）'; });
-      });
-      tdc.appendChild(box);
-    }
 
-    var cols = d.cols || 4, people = d.roster;
+    var cols = d.cols || 4, people = d.roster, sigRows = [], tr;
     var rows = Math.max(d.minRows || 11, Math.ceil(people.length / cols));
     var spans = [1, 2, 2, 1];   // 對應原表格欄位合併
     for(var r = 0; r < rows; r++){
@@ -410,40 +418,133 @@
           }
         }
       }
-      tb.appendChild(tr);
+      sigRows.push(tr);
     }
-
     tr = document.createElement('tr'); tr.className = 'stamp';
     addCell(tr, '課長核章', 'label'); addCell(tr, '', '', 2); addCell(tr, '組長/經理\n核章', 'label narrow'); addCell(tr, '', '', 3);
-    tb.appendChild(tr);
 
+    S.parts = { p:p, autoNum:autoNum, items:parseContent(p.content, autoNum), imgs:imgs, sigRows:sigRows, stamp:tr };
     applyOptions();
-    S.rows = rows;
-    fitPage(rows);
+    paginate();
   }
-  function refit(){ clearTimeout(S.fitT); S.fitT = setTimeout(function(){ if(S.rows) fitPage(S.rows); }, 60); }
+  function refit(){ clearTimeout(S.fitT); S.fitT = setTimeout(function(){ if(S.parts) paginate(); }, 60); }
 
-  /* 依內容自動調整字級與簽名列高，讓表格剛好放進一張 A4 */
-  function fitPage(rows){
-    var sheet = $('sheet'), form = $('form');
-    var sigRows = Array.prototype.slice.call(form.querySelectorAll('tr.sigrow'));
-    var content = form.querySelector('td.content');
-    var limit = (297 - 13) * MM;                   // 下方保留 13mm 邊界
-    function used(){ return form.getBoundingClientRect().bottom - sheet.getBoundingClientRect().top; }
-    function setRow(h){ sigRows.forEach(function(tr){ tr.style.height = h + 'mm'; }); }
-    var scaler = $('scaler'), prev = scaler.style.transform; scaler.style.transform = 'none';
-    var font = 13, h = 10, imgH = 55, imgBox = content.querySelector('.f-imgs');
-    function setImg(v){ if(imgBox) imgBox.style.setProperty('--imgh', v + 'mm'); }
-    content.style.fontSize = font + 'pt'; setRow(h); setImg(imgH);
-    sheet.classList.toggle('multi', rows > (S.data.minRows || 11));
-    if(rows <= (S.data.minRows || 11)){
-      while(used() > limit && font > 11){ font -= 0.5; content.style.fontSize = font + 'pt'; }
-      while(used() > limit && imgBox && imgH > 25){ imgH -= 2.5; setImg(imgH); }
-      while(used() > limit && h > 8){ h -= 0.25; setRow(h); }
-      var spare = (limit - used()) / MM;
-      if(spare > 0) setRow(Math.min(14, h + spare / rows));
+  /* ---------- 分頁 ----------
+     字級、圖片不縮小。一張 A4 放得下就一頁；放不下時宣導事項依序排到下一頁（長段落可跨頁），
+     「部門宣導簽名＋核章」整組接在最後，不拆開。 */
+  var LIMIT = (297 - 13) * MM;   // 下方保留 13mm 邊界
+  var COLW = [29.97, 35.63, 16.92, 18.73, 11.29, 24.34, 35.65];
+  var ROW_H = 10, ROW_MAX = 14;  // 簽名列高（mm）：最小、有空間時最多加高到
+
+  function newPage(no, paged){
+    var P = S.parts, p = P.p, more = no > 1, tr;
+    var pg = { el:document.createElement('div'), ol:null, box:null };
+    pg.el.className = 'a4';
+    var h = document.createElement('h1'); h.className = 'f-title'; h.textContent = p.title + (more ? '（續）' : ''); pg.el.appendChild(h);
+    if(paged || $('optPeriod').checked){
+      pg.info = document.createElement('div'); pg.info.className = 'f-period'; pg.info.textContent = '期別'; pg.el.appendChild(pg.info);
     }
-    scaler.style.transform = prev;
+    pg.form = document.createElement('table'); pg.form.className = 'form';
+    var cg = document.createElement('colgroup');
+    COLW.forEach(function(w){ var c = document.createElement('col'); c.style.width = w + 'mm'; cg.appendChild(c); });
+    pg.form.appendChild(cg);
+    pg.tb = document.createElement('tbody'); pg.form.appendChild(pg.tb); pg.el.appendChild(pg.form);
+    tr = document.createElement('tr'); tr.className = 'hd'; addCell(tr, '提出部門', 'label'); addCell(tr, p.dept, '', 6); pg.tb.appendChild(tr);
+    tr = document.createElement('tr'); tr.className = 'hd'; addCell(tr, '宣導者', 'label'); addCell(tr, p.presenter, '', 6); pg.tb.appendChild(tr);
+    pg.row = document.createElement('tr'); pg.row.className = 'content-row';
+    addCell(pg.row, more ? '宣導事項\n（續）' : '宣導事項', 'label');
+    pg.cell = addCell(pg.row, null, 'content', 6);
+    pg.ol = document.createElement('ol'); if(!P.autoNum) pg.ol.className = 'nonum';
+    pg.cell.appendChild(pg.ol); pg.tb.appendChild(pg.row);
+    $('sheet').appendChild(pg.el);
+    return pg;
+  }
+  function used(pg){ return pg.form.getBoundingClientRect().bottom - pg.el.getBoundingClientRect().top; }
+  function fits(pg){ return used(pg) <= LIMIT + 0.5; }
+  function isEmpty(pg){ return !pg.ol.children.length && !pg.box; }
+  function addImg(pg, im){
+    if(!pg.box){ pg.box = document.createElement('div'); pg.box.className = 'f-imgs' + (S.parts.imgs.length > 1 ? ' multi' : ''); pg.cell.appendChild(pg.box); }
+    pg.box.appendChild(im);
+  }
+  function addSign(pg){
+    S.parts.sigRows.forEach(function(tr){ tr.style.height = ROW_H + 'mm'; pg.tb.appendChild(tr); });
+    pg.tb.appendChild(S.parts.stamp);
+  }
+  function removeSign(){ S.parts.sigRows.concat(S.parts.stamp).forEach(function(tr){ tr.remove(); }); }
+
+  /* 找出此頁還放得下的字數；避免標點落在行首／行尾、避免切斷數字與英文 */
+  function splitItem(pg, it){
+    var chars = Array.from(it.text), lo = 0, hi = chars.length - 1;
+    function part(a, b){ return { n:it.n, label:it.label, cont:it.cont || a > 0, text:chars.slice(a, b).join('') }; }
+    while(lo < hi){
+      var mid = Math.ceil((lo + hi) / 2), li = makeLi(part(0, mid), S.parts.autoNum);
+      pg.ol.appendChild(li); if(fits(pg)) lo = mid; else hi = mid - 1; li.remove();
+    }
+    while(lo > 0 && (/[，。、；：！？）)」』】〕》％%.,;:!?]/.test(chars[lo]) || /[（(「『【〔《]/.test(chars[lo - 1])
+      || (/[\w.\/-]/.test(chars[lo - 1]) && /[\w.\/-]/.test(chars[lo])))) lo--;
+    if(lo < 4) return null;
+    var a = part(0, lo), b = part(lo, chars.length);
+    var full = b.text.charAt(0) !== '\n' && a.text.slice(-1) !== '\n';
+    a.text = a.text.trim(); b.text = b.text.trim();
+    return { a:a, b:b, full:full };
+  }
+
+  function paginate(){
+    var P = S.parts, sheet = $('sheet'), scaler = $('scaler'), pages, pg;
+    scaler.style.transform = 'none';
+    sheet.innerHTML = '';
+
+    pg = newPage(1, false); pages = [pg];
+    P.items.forEach(function(it){ pg.ol.appendChild(makeLi(it, P.autoNum)); });
+    P.imgs.forEach(function(im){ addImg(pg, im); });
+    addSign(pg);
+
+    if(!fits(pg) && !isEmpty(pg)){
+      sheet.innerHTML = ''; removeSign();
+      pg = newPage(1, true); pages = [pg];
+      var next = function(){ pg = newPage(pages.length + 1, true); pages.push(pg); };
+      var queue = P.items.slice();
+      while(queue.length){
+        var it = queue.shift(), li = makeLi(it, P.autoNum);
+        pg.ol.appendChild(li);
+        if(fits(pg)) continue;
+        li.remove();
+        var sp = splitItem(pg, it);
+        if(sp){
+          li = makeLi(sp.a, P.autoNum); if(sp.full) li.classList.add('cut');
+          pg.ol.appendChild(li); queue.unshift(sp.b); next();
+        }else if(isEmpty(pg)){ pg.ol.appendChild(li); }   // 理論上不會發生，避免無限迴圈
+        else{
+          // 小標題（以冒號結尾）不要單獨留在頁尾
+          var tail = pg.ol.lastElementChild, heads = [];
+          while(tail && pg.ol.children.length > 1 && /[：:]$/.test(tail.textContent)){ heads.unshift(tail); tail.remove(); tail = pg.ol.lastElementChild; }
+          next(); heads.forEach(function(x){ pg.ol.appendChild(x); });
+          queue.unshift(it);
+        }
+      }
+      P.imgs.forEach(function(im){
+        addImg(pg, im);
+        if(fits(pg) || (!pg.ol.children.length && pg.box.children.length === 1)) return;
+        im.remove(); if(!pg.box.children.length){ pg.box.remove(); pg.box = null; }
+        next(); addImg(pg, im);
+      });
+      addSign(pg);
+      if(!fits(pg)){ removeSign(); next(); addSign(pg); }
+      if(isEmpty(pg)) pg.row.remove();   // 最後一頁只有簽名與核章
+    }
+
+    // 有剩餘空間就加高簽名列；名冊人數多到一頁放不下簽名欄時，該頁自動延長
+    var spare = (LIMIT - used(pg)) / MM;
+    if(spare > 0){ var h = Math.min(ROW_MAX, ROW_H + spare / P.sigRows.length); P.sigRows.forEach(function(tr){ tr.style.height = h + 'mm'; }); }
+    else if(!fits(pg)) pg.el.classList.add('multi');
+
+    pages.forEach(function(x, i){
+      if(!x.info) return;
+      var t = [];
+      if($('optPeriod').checked) t.push('期別：' + P.p.id);
+      if(pages.length > 1) t.push('第' + (i + 1) + '頁／共' + pages.length + '頁');
+      x.info.textContent = t.join('　');
+    });
     scale();
   }
 
@@ -458,7 +559,6 @@
 
   function applyOptions(){
     $('sheet').classList.toggle('hide-names', !$('optName').checked);
-    $('fPeriod').hidden = !$('optPeriod').checked;
   }
   ['optName','optPeriod','optImg'].forEach(function(id){
     var saved = ls('signapp_' + id); if(saved !== null) $(id).checked = saved === '1';
@@ -510,12 +610,16 @@
     var p = S.data.period; if(!p) return;
     $('editPeriod').textContent = p.id; $('eTitle').value = p.title; $('eDept').value = p.dept;
     $('ePresenter').value = p.presenter; $('eContent').value = p.content;
+    $('eAutoNum').checked = p.autoNum !== false; numHint();
     S.editImgs = (p.images || []).map(function(id){ return { id:id }; });
     $('eImgMsg').textContent = '';
     renderEditImgs();
     S.editImgs.forEach(function(it){ getImg(it.id).then(function(url){ it.url = url; renderEditImgs(); }).catch(function(){}); });
     $('dlgEdit').showModal();
   });
+
+  function numHint(){ $('eNumHint').textContent = $('eAutoNum').checked ? '一行一項，會自動編號；' : '不自動編號，照輸入內容顯示；'; }
+  $('eAutoNum').addEventListener('change', numHint);
 
   function renderEditImgs(){
     var box = $('eImgs'), list = S.editImgs; box.innerHTML = '';
@@ -551,7 +655,7 @@
   });
 
   $('btnEditOk').addEventListener('click', function(){
-    var btn = this; btn.disabled = true;
+    var btn = this, autoNum = $('eAutoNum').checked; btn.disabled = true;
     var pending = S.editImgs.filter(function(it){ return !it.id; }), n = 0;
     var chain = Promise.resolve();
     pending.forEach(function(it){
@@ -565,13 +669,16 @@
     chain.then(function(){
       $('eImgMsg').textContent = pending.length ? '圖片上傳完成，儲存中…' : '';
       return call('apiSavePeriod', S.pw, S.periodId, { title:$('eTitle').value, dept:$('eDept').value, presenter:$('ePresenter').value,
-        content:$('eContent').value, images: S.editImgs.map(function(it){ return it.id; }) });
+        content:$('eContent').value, autoNum: autoNum, images: S.editImgs.map(function(it){ return it.id; }) });
     })
-      .then(function(){ $('dlgEdit').close(); return reload(S.periodId, true); }).then(function(){ toast('已儲存'); })
+      .then(function(){ $('dlgEdit').close(); return reload(S.periodId, true); }).then(function(){
+        if((S.data.period.autoNum !== false) !== autoNum) alert('內容已儲存，但「自動編號」設定沒有存入。\n請確認 Apps Script 的 Code.gs 已更新，並部署為新版本。');
+        else toast('已儲存');
+      })
       .catch(function(err){ $('eImgMsg').textContent = ''; renderEditImgs(); alert(err); }).then(function(){ btn.disabled = false; });
   });
 
-  $('tb').addEventListener('click', function(e){
+  $('sheet').addEventListener('click', function(e){
     var td = e.target.closest('td.sig'); if(!td || !td.dataset.code) return;
     var person = S.data.roster.find(function(r){ return r.code === td.dataset.code; }); if(!person) return;
     if(!person.sig){ toast(person.name + ' 尚未簽名'); return; }
