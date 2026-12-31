@@ -189,6 +189,7 @@
 
   // GitHub 版：config.js 設定 window.GAS_URL → 用 fetch 呼叫 Apps Script；Apps Script 版：用 google.script.run
   var GH = !!window.GAS_URL;
+  var NAV = GH ? '_self' : '_top';   // GitHub 版在原框架內換頁（可嵌入 NDT 管理系統）；Apps Script 版須用 _top
   function call(fn){
     var args = Array.prototype.slice.call(arguments, 1);
     if(GH){
@@ -491,9 +492,9 @@
       $('loginMsg').className = 'msg ok';
       $('loginMsg').innerHTML = '';
       $('loginMsg').appendChild(document.createTextNode((res.name ? res.name + ' 您好，' : '') + '正在前往管理頁… '));
-      var a = document.createElement('a'); a.href = url; a.target = '_top'; a.textContent = '（沒有自動跳轉請點這裡）';
+      var a = document.createElement('a'); a.href = url; a.target = NAV; a.textContent = '（沒有自動跳轉請點這裡）';
       $('loginMsg').appendChild(a);
-      window.open(url, '_top');
+      window.open(url, NAV);
     }).catch(function(err){ $('loginMsg').textContent = '連線失敗：' + err; })
       .then(function(){ btn.disabled = false; btn.textContent = adminMode ? '管理者登入' : '登入'; });
   }
@@ -533,6 +534,7 @@
   $('btnBack').addEventListener('click', function(){ doLogin(state.person.code); });
 
   /* ---------- 啟動 ---------- */
+  $('boardLink').target = NAV;
   if(GH){ $('boardLink').href = 'board.html'; $('boardLink').hidden = false; }
   else call('apiAppUrl').then(function(u){ state.appUrl = u; if(u){ $('boardLink').href = u + '?page=view'; $('boardLink').hidden = false; } }).catch(function(){});
   var saved = load(STORE_KEY);

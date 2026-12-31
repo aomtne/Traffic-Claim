@@ -38,8 +38,8 @@
   .badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
   .badge.on{background:var(--ok-soft);color:var(--ok)}
   .badge.off{background:#eef0f3;color:var(--muted)}
-  .layout{display:grid;grid-template-columns:310px 1fr;gap:16px;padding:16px;align-items:start}
-  @media (max-width:900px){ .layout{grid-template-columns:1fr} }
+  .layout{display:grid;grid-template-columns:310px minmax(0,1fr);gap:16px;padding:16px;align-items:start}
+  @media (max-width:900px){ .layout{grid-template-columns:minmax(0,1fr)} }
   .panel{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px}
   .panel h2{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 8px;letter-spacing:.03em}
   .big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
@@ -568,7 +568,7 @@
   /* ---------- 動作 ---------- */
   $('selPeriod').addEventListener('change', function(){ reload(this.value, true); });
   $('btnReload').addEventListener('click', function(){ reload(); });
-  $('btnLogout').addEventListener('click', function(){ ss('signapp_pw', null); window.open(GH ? 'index.html' : (S.data && S.data.appUrl) || location.href, '_top'); });
+  $('btnLogout').addEventListener('click', function(){ ss('signapp_pw', null); window.open(GH ? 'index.html' : (S.data && S.data.appUrl) || location.href, GH ? '_self' : '_top'); });
   $('btnPrint').addEventListener('click', function(){ applyOptions(); window.print(); });
   $('btnCopyUrl').addEventListener('click', function(){ copy($('url').value); });
 
